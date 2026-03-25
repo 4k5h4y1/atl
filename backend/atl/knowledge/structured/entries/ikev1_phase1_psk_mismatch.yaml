@@ -1,0 +1,91 @@
+id: ikev1_phase1_psk_mismatch
+title: "IKEv1 Phase 1 Pre-Shared Key Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase1.psk_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.1/round3"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: was_working_before
+    question: "Was this tunnel working before?"
+    required: true
+  - field: auth_method
+    question: "What authentication method is configured (pre-shared key or certificate)?"
+    required: true
+  - field: change_observed
+    question: "Was the pre-shared key recently changed on either side?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.auth_failure_detected"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failure detected in IKE negotiation"
+  - signal_name: "debug.auth_failed"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failed message in IKE debug output"
+  - signal_name: "ike.auth_method"
+    expected_value: "psk"
+    strength: moderate
+    description: "Authentication method is pre-shared key (PSK) — confirms this hypothesis is relevant"
+
+contradicting_signals:
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 1 SA exists (value=true), authentication succeeded — not this issue"
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "If proposal mismatch is present, failure is at round 1, not round 3 (auth)"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing authentication exchange"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase1_proposal_mismatch", "ikev1_phase1_key_exchange_failure"]
+  - evidence_name: "IKE debug log for auth failure message"
+    command_family: "inspect_debug_log"
+    priority: high
+    discriminates_against: ["ikev1_phase1_cert_auth_failure"]
+
+recommended_command_families:
+  - "collect_ike_debug"
+  - "inspect_debug_log"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during negotiation"
+    expected: "Should show authentication failure at round 3 (MM5/MM6) — AUTHENTICATION_FAILED notification"
+  - condition: "IKE debug log"
+    expected: "Message indicating authentication failed or invalid hash/PSK"
+
+interpretation_rules:
+  - "PSK mismatch manifests at IKEv1 Main Mode round 3 (MM5/MM6) — after proposal and DH are completed"
+  - "In Aggressive Mode, PSK failure occurs at round 2"
+  - "Check Point does not expose the specific mismatch reason for PSK to prevent brute-force enumeration"
+  - "Verify PSK is configured identically on both peers — character encoding, whitespace, and special characters matter"
+  - "On Check Point, PSK is configured per VPN community or per gateway object"
+
+safety_notes:
+  - "Do not log or capture PSK values — treat as credentials"
+  - "vpn debug ikeon output may contain authentication-related data — restrict access"
+  - "Verifying PSK match requires coordinator access on both peer sides"
+
+source_references:
+  - "sk108600 — IKE Phase 1 troubleshooting"
+  - "sk167472 — Pre-shared key management in Check Point VPN"
+
+confidence_guidance: >
+  Rate HIGH if AUTHENTICATION_FAILED is explicitly in debug output AND auth method is confirmed as PSK.
+  Rate MEDIUM if auth failure is seen but auth method is not yet confirmed.
+  Rate LOW if only indirect evidence (tunnel down after PSK change, no debug collected).

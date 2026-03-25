@@ -1,0 +1,223 @@
+# ATL Structured Knowledge Entry Schema
+# Authoritative field reference for troubleshooting YAML entries.
+# Each .yaml file in entries/ must conform to this schema.
+
+schema_version: "1.0"
+description: >
+  Schema for Check Point VPN structured troubleshooting entries.
+  Each entry represents a distinct failure hypothesis with signals, evidence
+  targets, and guidance for the reasoning engine.
+
+fields:
+  id:
+    type: string
+    required: true
+    description: >
+      Unique identifier for this entry. Snake_case. Used as a key in matching,
+      scoring, and discrimination lists.
+    example: "ikev1_phase1_proposal_mismatch"
+
+  title:
+    type: string
+    required: true
+    description: Human-readable title shown in UI and reports.
+    example: "IKEv1 Phase 1 Proposal Mismatch"
+
+  issue_mode:
+    type: enum
+    required: true
+    values: [tunnel_down, traffic_failure, intermittent]
+    description: >
+      Top-level classification of the problem type. Used as the first
+      coarse filter in the matcher.
+
+  issue_class:
+    type: string
+    required: true
+    description: >
+      Hierarchical dot-notation class. Used for fine-grained categorization
+      and outcome labeling.
+    example: "tunnel_down.ikev1.phase1.proposal_mismatch"
+
+  applies_to_versions:
+    type: list[string]
+    required: true
+    description: >
+      Check Point product versions where this entry is applicable.
+      Use "unknown" as a context value if version cannot be determined;
+      the matcher will not filter on unknown versions.
+    example: ["R80.40", "R81", "R81.10", "R81.20", "R82"]
+
+  applies_to_deployment_modes:
+    type: list[enum]
+    required: true
+    values: [standalone, distributed]
+    description: Deployment modes where this issue can occur.
+
+  applies_to_ike_version:
+    type: enum | null
+    required: false
+    values: [ikev1, ikev2, both, null]
+    description: >
+      Which IKE version this entry applies to. null means version-agnostic
+      (e.g., traffic-level issues). "both" means applicable to either.
+
+  decision_tree_position:
+    type: string
+    required: true
+    description: >
+      Reference to the ATL decision tree section where this entry is evaluated.
+      Uses §-notation (e.g., §3.3.1/round1).
+
+  preconditions:
+    type: list[string]
+    required: true
+    description: >
+      Conditions that must be true for this entry to be considered.
+      Evaluated by the matcher before scoring. Supports:
+        - "issue_mode == tunnel_down"
+        - "ike_version == ikev1 OR ike_version == unknown"
+        - "ike.phase1_sa_present == true"
+      Unknown context values or missing signals pass through (not filtered out).
+    example:
+      - "issue_mode == tunnel_down"
+      - "ike_version == ikev1 OR ike_version == unknown"
+
+  triage_questions:
+    type: list[object]
+    required: false
+    description: Questions to ask the user at session start or on first match.
+    item_schema:
+      field:
+        type: string
+        description: Field name in session TriageContext.
+      question:
+        type: string
+        description: Human-readable question text.
+      required:
+        type: boolean
+        description: Whether this field is required to proceed with triage.
+
+  supporting_signals:
+    type: list[object]
+    required: false
+    description: Signals that increase the probability of this hypothesis being correct.
+    item_schema:
+      signal_name:
+        type: string
+        description: Signal name as extracted by parsers (e.g., "ike.phase1_sa_present").
+      strength:
+        type: enum
+        values: [strong, moderate, weak]
+        description: How much this signal's presence increases hypothesis confidence.
+      description:
+        type: string
+        description: Explanation of why this signal supports the hypothesis.
+
+  contradicting_signals:
+    type: list[object]
+    required: false
+    description: >
+      Signals that decrease the probability of this hypothesis or rule it out.
+      Contradicting signals apply a penalty of 2x the strength score.
+    item_schema:
+      signal_name:
+        type: string
+        description: Signal name.
+      strength:
+        type: enum
+        values: [strong, moderate, weak]
+        description: How much this signal's presence decreases hypothesis confidence.
+      description:
+        type: string
+        description: Explanation of why this signal contradicts the hypothesis.
+
+  missing_evidence_targets:
+    type: list[object]
+    required: false
+    description: >
+      Evidence items not yet collected that would help confirm or rule out
+      this hypothesis. Used by the recommendation engine to suggest commands.
+    item_schema:
+      evidence_name:
+        type: string
+        description: Human-readable name for the missing evidence.
+      command_family:
+        type: string
+        description: Command family that would collect this evidence.
+      priority:
+        type: enum
+        values: [high, medium, low]
+        description: How urgently this evidence is needed.
+      discriminates_against:
+        type: list[string]
+        description: Other entry IDs that this evidence would help rule out.
+
+  recommended_command_families:
+    type: list[string]
+    required: false
+    description: >
+      Ordered list of command families recommended to diagnose this hypothesis.
+      Used by the recommendation engine.
+
+  expected_outputs:
+    type: list[object]
+    required: false
+    description: >
+      Expected output patterns for specific commands when this hypothesis is correct.
+      Used for interpretation guidance.
+    item_schema:
+      condition:
+        type: string
+        description: Command or situation under which this output is expected.
+      expected:
+        type: string
+        description: Description of what to look for in the output.
+
+  interpretation_rules:
+    type: list[string]
+    required: false
+    description: >
+      Step-by-step guidance for interpreting evidence related to this hypothesis.
+      Included in LLM system prompts when this entry is active.
+
+  safety_notes:
+    type: list[string]
+    required: false
+    description: >
+      Safety and operational notes for the commands and procedures in this entry.
+      Always included when recommending commands to the user.
+
+  source_references:
+    type: list[string]
+    required: false
+    description: >
+      Check Point SK articles, RFCs, or other references relevant to this entry.
+
+  confidence_guidance:
+    type: string
+    required: false
+    description: >
+      Free-text guidance for how to assign HIGH/MEDIUM/LOW confidence to this
+      hypothesis based on available evidence. Used by the reasoning engine.
+
+signal_strength_scoring:
+  description: "Numeric scores used by EvidenceTracker when evaluating hypothesis fit"
+  strong: 3.0
+  moderate: 1.5
+  weak: 0.5
+  contradicting_multiplier: 2.0
+  description_detail: >
+    Contradicting signals apply a penalty of strength_score * contradicting_multiplier.
+    A supporting strong signal adds +3.0; a contradicting strong signal subtracts -6.0.
+
+confidence_bands:
+  high:
+    min_score: 5.0
+    requires_no_contradicting: true
+    description: "High confidence — strong direct evidence with no contradicting signals"
+  medium:
+    min_score: 2.0
+    description: "Medium confidence — some supporting evidence, possibly with minor contradictions"
+  low:
+    description: "Low confidence — insufficient evidence or ambiguous signals"

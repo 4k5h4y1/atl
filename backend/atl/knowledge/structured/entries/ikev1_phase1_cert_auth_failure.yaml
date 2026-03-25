@@ -1,0 +1,107 @@
+id: ikev1_phase1_cert_auth_failure
+title: "IKEv1 Phase 1 Certificate Authentication Failure"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase1.cert_auth_failure"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.1/round3"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: auth_method
+    question: "What authentication method is configured (pre-shared key or certificate)?"
+    required: true
+  - field: ca_shared
+    question: "Do both peers use the same Certificate Authority (CA)?"
+    required: false
+  - field: cert_expiry_checked
+    question: "Have the gateway certificates been checked for expiry?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.auth_failure_detected"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failure detected in IKE negotiation"
+  - signal_name: "debug.auth_failed"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failed message in IKE debug output"
+  - signal_name: "debug.cert_chain_issue"
+    expected_value: "true"
+    strength: strong
+    description: "Certificate chain validation error in debug output (expired, untrusted CA, revoked)"
+  - signal_name: "debug.crl_fetch_failed"
+    expected_value: "true"
+    strength: strong
+    description: "CRL Distribution Point unreachable — gateway cannot verify if peer certificate has been revoked. This is a definitive cert auth failure cause."
+  - signal_name: "debug.crl_dp_type"
+    expected_value: "ldap"
+    strength: moderate
+    description: "CRL distribution point is LDAP — confirm LDAP is reachable from the gateway"
+  - signal_name: "ike.auth_method"
+    expected_value: "certificate"
+    strength: moderate
+    description: "Authentication method is certificate — confirms this hypothesis is relevant"
+
+contradicting_signals:
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 1 SA exists (value=true), authentication succeeded — not this issue"
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "If proposal mismatch is detected, failure is at round 1 not round 3"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing certificate exchange and validation"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase1_psk_mismatch", "ikev1_phase1_proposal_mismatch"]
+  - evidence_name: "Certificate validation log"
+    command_family: "inspect_debug_log"
+    priority: high
+    discriminates_against: ["ikev1_phase1_psk_mismatch"]
+
+recommended_command_families:
+  - "collect_ike_debug"
+  - "inspect_debug_log"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during negotiation"
+    expected: "Should show certificate exchange at round 3 followed by certificate validation failure"
+  - condition: "IKE debug log"
+    expected: "Messages indicating certificate chain validation failure, expired cert, or untrusted CA"
+
+interpretation_rules:
+  - "Certificate auth is most common between two Check Point firewalls on the same management server, but not exclusive to that topology — it is also used with third-party peers that support certificate authentication"
+  - "Check Point uses IKE certificates (not VPN client certificates) for site-to-site VPN"
+  - "Common causes: expired gateway certificate, CA certificate not trusted by both peers, CRL/OCSP unreachable, certificate DN mismatch"
+  - "On Check Point, certificate validity is checked against the management server's CA — ensure both peers trust the same CA"
+  - "Check certificate expiry with: cpca_client lscert -kind SIC on the management server"
+  - "If CRL checking is enabled, ensure CRL distribution points are reachable from both firewalls"
+  - "CRL fetch failure (can't fetch DP of type 6 = LDAP, type 4 = LDAP alternate) means the gateway cannot check if the peer's certificate has been revoked. The IKE negotiation will fail at Phase 1 Round 3 (certificate validation). Fix: ensure LDAP CDP server is reachable from the gateway IP, OR configure CRL caching on the gateway, OR switch to OCSP."
+  - "The CRL Distribution Point URL in the log contains the CA name and LDAP server hostname — use these to identify which CA issued the failing certificate and which server needs to be reachable."
+
+safety_notes:
+  - "Certificate troubleshooting may require access to the management server (SmartConsole)"
+  - "Do not disable CRL checking as a workaround in production environments"
+  - "Certificate private key material should never be exported or logged"
+
+source_references:
+  - "sk108600 — IKE Phase 1 troubleshooting"
+  - "sk33260 — Certificate-based VPN authentication on Check Point"
+  - "sk65023 — IKE certificate chain validation"
+
+confidence_guidance: >
+  Rate HIGH if cert_chain_issue signal is present AND auth method is confirmed as certificate.
+  Rate MEDIUM if authentication failure is seen and certificate-based auth is the configured method.
+  Rate LOW if only indirect evidence (cert recently expired, tunnel down, no debug collected).

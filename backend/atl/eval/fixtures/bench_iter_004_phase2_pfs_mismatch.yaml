@@ -1,0 +1,80 @@
+case_id: "iter_004_phase2_pfs_mismatch"
+title: "IKEv1 Phase 2 PFS Mismatch — Phase 1 Up, Phase 2 Fails"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev1"
+true_issue_class: "ikev1_phase2_pfs_mismatch"
+difficulty: "medium"
+created_iteration: 4
+notes: >
+  Phase 1 is established. Phase 2 fails due to PFS mismatch between Check Point
+  (PFS enabled, DH Group 14) and Cisco ASA peer (PFS disabled). The SADB table
+  shows 0 Phase 2 SAs while the IKE_SA_table shows an active Phase 1 SA.
+  This is the "Phase 2 Blues" scenario.
+
+transcript: |
+  [fw1]# vpn tu tlist
+  Tunnel information:
+    PEER: 203.0.113.50
+
+  [fw1]# fw tab -t IKE_SA_table -s
+  HOST          NAME           ID    #VALS  #PEAK  #SLINKS
+  localhost     IKE_SA_table   8171  1      1      0
+
+  [fw1]# fw tab -t SADB -s
+  HOST          NAME    ID    #VALS  #PEAK  #SLINKS
+  localhost     SADB    4096  0      2      0
+
+  [fw1]# vpn debug ikeon
+
+  [fw1]# ping -c 3 10.0.0.10
+  PING 10.0.0.10 (10.0.0.10) 56(84) bytes of data.
+  (no response)
+
+  [fw1]# vpn debug trunc
+  <VPN debug output>
+  IKE Phase 1 SA established with peer 203.0.113.50
+  IKE Phase 1 (Main Mode): COMPLETE
+  IKE Phase 2 (Quick Mode): Initiating...
+  Sending QM1 to peer 203.0.113.50: AES-256/SHA-256/PFS-Group14
+  Received peer QM1 response: AES-256/SHA-256/NO-PFS
+  PFS mismatch: local requires PFS Group 14, peer offered NO PFS
+  Phase 2 negotiation FAILED for peer 203.0.113.50
+
+ground_truth:
+  issue_class: "ikev1_phase2_pfs_mismatch"
+  peer_ip: "203.0.113.50"
+  key_signals:
+    - signal: "ipsec.pfs_mismatch_detected"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "true"
+    - signal: "ipsec.phase2_sa_present"
+      expected_value: "false"
+    - signal: "ike.phase2_negotiation_failed"
+      expected_value: "true"
+
+decision_points:
+  - after_turn: 2
+    expected_top3:
+      - "ikev1_phase2_pfs_mismatch"
+      - "ikev1_phase2_proposal_mismatch"
+      - "ikev1_phase2_enc_domain_mismatch"
+    notes: >
+      After IKE_SA_table shows 1 SA (Phase 1 up) and SADB shows 0 SAs (Phase 2 down),
+      all three Phase 2 hypotheses should be in top 3. PFS mismatch should be #1.
+
+  - after_turn: 4
+    expected_top3:
+      - "ikev1_phase2_pfs_mismatch"
+      - "ikev1_phase2_proposal_mismatch"
+      - "ikev1_phase2_enc_domain_mismatch"
+    notes: >
+      After vpn debug trunc shows explicit "PFS mismatch" message,
+      ikev1_phase2_pfs_mismatch should be rank #1 with HIGH confidence.
+
+parser_coverage_notes: >
+  Requires sadb_table.py parser (added in Iteration 4) to produce the
+  ipsec.phase2_sa_present=false signal from the SADB output.
+  Without this parser, Phase 2 hypotheses cannot be scored against SADB evidence.

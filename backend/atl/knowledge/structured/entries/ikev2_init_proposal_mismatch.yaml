@@ -1,0 +1,89 @@
+id: ikev2_init_proposal_mismatch
+title: "IKEv2 IKE_INIT Proposal Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev2.init.proposal_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev2"
+decision_tree_position: "§3.3.3/init"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev2"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: was_working_before
+    question: "Was this tunnel working before?"
+    required: true
+  - field: change_observed
+    question: "Were any IKE or IPsec crypto settings recently changed?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "Direct evidence of proposal mismatch in IKEv2 IKE_SA_INIT exchange"
+  - signal_name: "debug.no_proposal_chosen"
+    expected_value: "true"
+    strength: strong
+    description: "NO_PROPOSAL_CHOSEN notification returned during IKE_SA_INIT"
+
+contradicting_signals:
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If IKE SA exists (value=true), IKE_SA_INIT succeeded — not this issue"
+  - signal_name: "ike.ike_auth_exchange_reached"
+    expected_value: "true"
+    strength: strong
+    description: "IKE_AUTH exchange was reached — SA_INIT succeeded, so this is not a proposal mismatch in SA_INIT"
+  - signal_name: "ike.auth_failure_detected"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failure in IKE_AUTH — this is an auth failure, not an SA_INIT proposal mismatch"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing IKE_SA_INIT exchange"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev2_auth_failure", "ikev2_enc_domain_mismatch"]
+  - evidence_name: "IKE SA table for IKEv2"
+    command_family: "inspect_phase1_state"
+    priority: high
+    discriminates_against: ["ikev2_auth_failure"]
+
+recommended_command_families:
+  - "collect_ike_debug"
+  - "inspect_phase1_state"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during IKEv2 negotiation"
+    expected: "IKE_SA_INIT request sent, peer responds with NO_PROPOSAL_CHOSEN notification"
+  - condition: "IKE SA table"
+    expected: "No IKE SA established for the affected peer"
+
+interpretation_rules:
+  - "IKEv2 IKE_SA_INIT is the first exchange — it negotiates IKE SA encryption, integrity, PRF, and DH group"
+  - "Unlike IKEv1, IKEv2 combines what was Phase 1 proposal + key exchange into IKE_SA_INIT (2 messages)"
+  - "NO_PROPOSAL_CHOSEN in IKE_SA_INIT means no common algorithm found for the IKE SA itself"
+  - "Check: encryption algorithm (AES-128/256/GCM), integrity (SHA-256/384/512), PRF, and DH group"
+  - "IKEv2 on R81.10+ defaults to stronger algorithms — older peers may not support them"
+  - "Verify IKEv2 is enabled on both gateways — a peer trying IKEv1 cannot establish an IKEv2 SA"
+
+safety_notes:
+  - "vpn debug ikeon generates verbose output — limit collection to negotiation window"
+  - "Algorithm negotiation logs may reveal security posture — handle with appropriate access controls"
+
+source_references:
+  - "sk108600 — IKEv2 troubleshooting"
+  - "RFC 7296 — IKEv2 protocol specification"
+  - "sk174641 — IKEv2 support and configuration on Check Point"
+
+confidence_guidance: >
+  Rate HIGH if NO_PROPOSAL_CHOSEN is explicitly present in IKE_SA_INIT response.
+  Rate MEDIUM if no IKE SA exists and ike_version is confirmed as ikev2.
+  Rate LOW if only circumstantial evidence (no tunnel, IKEv2 configured, recent algo change).

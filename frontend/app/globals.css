@@ -1,0 +1,299 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* ── Check Point Brand Dark Theme ── */
+
+    /* Page background — deep dark navy */
+    --background: 213 37% 7%;
+
+    /* Primary text — white */
+    --foreground: 0 0% 100%;
+
+    /* Card surfaces — slightly lighter navy */
+    --card: 213 30% 10%;
+    --card-foreground: 0 0% 100%;
+
+    /* Borders — subtle navy border */
+    --border: 213 20% 18%;
+
+    /* Primary accent — Brand Berry (Check Point signature magenta) */
+    --primary: 340 92% 50%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Secondary accent — Deep Purple */
+    --secondary: 266 64% 48%;
+    --secondary-foreground: 0 0% 100%;
+
+    /* Muted surfaces */
+    --muted: 213 20% 15%;
+    --muted-foreground: 213 10% 60%;
+
+    /* Accent — same as primary for highlights */
+    --accent: 340 92% 50%;
+    --accent-foreground: 0 0% 100%;
+
+    /* Destructive — vibrant error red */
+    --destructive: 348 100% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --radius: 0.5rem;
+  }
+}
+
+@layer base {
+  * { @apply border-border; }
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* ── Monospace: ONLY for log, terminal, and command display areas ── */
+.font-log {
+  font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', 'Courier New', monospace;
+}
+
+/* ── Log display block: dark bg, purple left border, scrollable ── */
+.log-block {
+  @apply font-log text-xs rounded overflow-x-auto;
+  background: #0A0E14;
+  border-left: 3px solid #6C2DC7;
+  padding: 0.625rem 0.75rem;
+  max-height: 320px;
+  overflow-y: auto;
+  line-height: 1.6;
+}
+
+/* Keyword highlighting inside .log-block */
+.log-block .log-error   { color: #FF4040; }
+.log-block .log-warn    { color: #FFB300; }
+.log-block .log-ip      { color: #00BCD4; }
+.log-block .log-ts      { color: #66BB6A; }
+.log-block .log-dim     { color: #4A5568; }
+
+/* ── Brand Berry button (primary action) ── */
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded font-semibold text-white
+         transition-all duration-150 cursor-pointer;
+  background: #EE0C5D;
+  padding: 0.5rem 1.25rem;
+  font-size: 0.875rem;
+}
+.btn-primary:hover  { background: #D40B53; }
+.btn-primary:active { background: #BB0A49; transform: translateY(1px); }
+.btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Secondary action button (Berry border, transparent fill) ── */
+.btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded font-medium
+         transition-all duration-150 cursor-pointer;
+  color: #EE0C5D;
+  border: 1px solid #EE0C5D;
+  background: transparent;
+  padding: 0.5rem 1.25rem;
+  font-size: 0.875rem;
+}
+.btn-secondary:hover  { background: rgba(238,12,93,0.08); }
+.btn-secondary:active { background: rgba(238,12,93,0.16); transform: translateY(1px); }
+.btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Ghost / tertiary button ── */
+.btn-ghost {
+  @apply inline-flex items-center justify-center gap-2 rounded font-medium
+         transition-all duration-150 cursor-pointer;
+  color: #8A919B;
+  background: transparent;
+  border: none;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+.btn-ghost:hover { color: #FFFFFF; }
+
+/* ── Action card (homepage) ── */
+.action-card {
+  @apply rounded-lg border cursor-pointer transition-all duration-150;
+  background: hsl(var(--card));
+  border-color: hsl(var(--border));
+  border-left: 3px solid #EE0C5D;
+}
+.action-card:hover {
+  border-color: #EE0C5D;
+  box-shadow: 0 0 0 1px rgba(238,12,93,0.25), 0 4px 16px rgba(0,0,0,0.3);
+  transform: translateY(-1px);
+}
+
+/* ── Glass Watch Animations ── */
+
+@keyframes stage-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(238,12,93,0.4); }
+  50%       { box-shadow: 0 0 0 6px rgba(238,12,93,0); }
+}
+
+@keyframes signal-enter {
+  from { opacity: 0; transform: translateX(-8px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes hypothesis-slide {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes score-fill {
+  from { width: 0%; }
+}
+
+@keyframes diagnosis-reveal {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes data-flow {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.glass-stage-active {
+  animation: stage-pulse 1.8s ease-in-out infinite;
+  border-color: #EE0C5D !important;
+}
+
+.glass-signal-row {
+  animation: signal-enter 0.25s ease-out both;
+}
+
+.glass-hypothesis-row {
+  animation: hypothesis-slide 0.3s ease-out both;
+}
+
+.glass-score-bar {
+  animation: score-fill 0.6s ease-out both;
+}
+
+.glass-diagnosis {
+  animation: diagnosis-reveal 0.4s ease-out both;
+}
+
+.glass-spinner {
+  animation: spin-slow 1.2s linear infinite;
+}
+
+.glass-data-flow {
+  background: linear-gradient(90deg, transparent, rgba(238,12,93,0.3), transparent);
+  background-size: 200% 100%;
+  animation: data-flow 1.5s ease infinite;
+}
+
+/* ── Glass Watch: Sapphire Crystal Surfaces ─────────────── */
+
+.glass-cable-pulse {
+  animation: cable-pulse 1s ease-in-out infinite;
+}
+
+@keyframes cable-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; background-color: #EE0C5D; }
+}
+
+.glass-gear-slow {
+  animation: spin-slow 6s linear infinite;
+}
+
+.glass-surface {
+  background: linear-gradient(
+    135deg,
+    rgba(255,255,255,0.02) 0%,
+    rgba(255,255,255,0.05) 50%,
+    rgba(255,255,255,0.02) 100%
+  );
+  backdrop-filter: blur(1px);
+}
+
+.glass-log {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(108, 45, 199, 0.15);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+}
+
+/* ── Liquid Glass Surfaces (Apple WWDC 2025) ─────────────── */
+
+.liquid-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.06) 40%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.1) inset,
+    0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.liquid-glass:hover {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.09) 40%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.12) inset,
+    0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.liquid-glass-elevated {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0.08) 40%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  backdrop-filter: blur(16px) saturate(1.3) brightness(1.05);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3) brightness(1.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.15) inset,
+    0 4px 16px rgba(0, 0, 0, 0.2),
+    0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.liquid-glass-subtle {
+  background: rgba(255, 255, 255, 0.02);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.liquid-transition {
+  transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes glass-materialize {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.glass-materialize {
+  animation: glass-materialize 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

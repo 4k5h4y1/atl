@@ -1,0 +1,87 @@
+id: ikev1_phase1_proposal_mismatch
+title: "IKEv1 Phase 1 Proposal Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase1.proposal_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.1/round1"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: was_working_before
+    question: "Was this tunnel working before?"
+    required: true
+  - field: change_observed
+    question: "Were any changes made (crypto settings, firmware, policy)?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "Direct evidence of proposal mismatch in IKE negotiation"
+  - signal_name: "debug.no_proposal_chosen"
+    expected_value: "true"
+    strength: strong
+    description: "NO_PROPOSAL_CHOSEN notification in debug logs"
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "false"
+    strength: moderate
+    description: "No Phase 1 SA exists for this peer (value=false supports this hypothesis)"
+
+contradicting_signals:
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 1 SA exists (value=true), Phase 1 is not the problem"
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "false"
+    strength: strong
+    description: "If no proposal mismatch detected (value=false), hypothesis is contradicted"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing proposal exchange"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase1_key_exchange_failure", "ikev1_phase1_psk_mismatch"]
+  - evidence_name: "IKE SA table state"
+    command_family: "inspect_phase1_state"
+    priority: high
+    discriminates_against: ["ikev1_phase2_proposal_mismatch"]
+
+recommended_command_families:
+  - "inspect_phase1_state"
+  - "collect_ike_debug"
+  - "inspect_debug_log"
+
+expected_outputs:
+  - condition: "vpn debug trunc / ikeon output during tunnel negotiation"
+    expected: "Should show SA proposal sent and peer response with NO_PROPOSAL_CHOSEN"
+  - condition: "fw tab -t IKE_SA_table -s"
+    expected: "Should show no SA entry for the affected peer IP"
+
+interpretation_rules:
+  - "Compare local and peer proposals: check encryption algorithm, hash, DH group, auth method, and lifetime"
+  - "Identify which specific parameter mismatches"
+  - "On R81.10+, check if new default crypto settings differ from peer's older settings"
+
+safety_notes:
+  - "vpn debug trunc is read-only and generally safe"
+  - "vpn debug ikeon generates more verbose output — use trunc first"
+  - "Debug output may contain sensitive topology information — handle accordingly"
+
+source_references:
+  - "sk108600 — IKE Phase 1 troubleshooting"
+  - "sk159845 — VPN debug and log collection"
+
+confidence_guidance: >
+  Rate HIGH if NO_PROPOSAL_CHOSEN is explicitly seen in debug output.
+  Rate MEDIUM if no Phase 1 SA exists and negotiation evidence is limited.
+  Rate LOW if only indirect evidence (e.g., tunnel down + recent crypto config change).

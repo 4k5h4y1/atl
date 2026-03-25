@@ -1,0 +1,15 @@
+[Expert@FW-HQ:0]# fw tab -t IKE_SA_table -s
+HOST            NAME                         ID     #VALS  #PEAK  #SLINKS
+localhost       IKE_SA_table                 8171     0       1      0
+
+[Expert@FW-HQ:0]# vpn tu tlist
+**********     Tunnels Information Start     **********
+
+No tunnels found for peer 192.168.50.1
+
+**********     Tunnels Information End     **********
+
+[Expert@FW-HQ:0]# grep -i "AUTHENTICATION_FAILED\|INVALID_ID" $FWDIR/log/iked.elg | tail -5
+2024-03-15 14:10:22 IKE: peer 192.168.50.1: Phase 1 - AUTHENTICATION_FAILED
+2024-03-15 14:11:45 IKE: peer 192.168.50.1: Phase 1 - AUTHENTICATION_FAILED
+2024-03-15 14:12:30 IKE: peer 192.168.50.1: Phase 1 - INVALID_ID_INFORMATION

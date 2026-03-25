@@ -1,0 +1,56 @@
+case_id: "iter_001_ikev1_phase1_proposal_mismatch"
+title: "IKEv1 Phase 1 Proposal Mismatch — R81.10 Standalone — Clean Transcript"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev1"
+true_issue_class: "ikev1_phase1_proposal_mismatch"
+difficulty: "easy"
+created_iteration: 1
+transcript: |
+  [Expert@GW01:0]# cpstat os -f multi_cpu
+  CPU    User(%)  System(%)  Idle(%)  Usage(%)
+    0       12        8        80       20
+    1       15        6        79       21
+
+  [Expert@GW01:0]# fw tab -t IKE_SA_table -s
+  HOST            NAME                         ID     #VALS  #PEAK  #SLINKS
+  localhost       IKE_SA_table                 8171     0       2      0
+
+  [Expert@GW01:0]# vpn tu tlist
+  **********     Tunnels Information Start     **********
+
+  No tunnels found for peer 10.1.1.1
+
+  **********     Tunnels Information End     **********
+
+  [Expert@GW01:0]# grep -i "NO_PROPOSAL" $FWDIR/log/iked.elg | tail -5
+  2024-03-15 10:23:45 IKE: peer 10.1.1.1: Phase 1 - Received notification: NO_PROPOSAL_CHOSEN
+  2024-03-15 10:24:15 IKE: peer 10.1.1.1: Phase 1 - Received notification: NO_PROPOSAL_CHOSEN
+  2024-03-15 10:25:45 IKE: peer 10.1.1.1: Phase 1 - Received notification: NO_PROPOSAL_CHOSEN
+
+  [Expert@GW01:0]# vpn debug trunc
+  IKE: New Phase 1 - Initiator. Peer: 10.1.1.1
+  IKE: My proposal: AES-256/SHA256/DH14/PSK/28800
+  IKE: Peer responded: NO_PROPOSAL_CHOSEN
+  IKE: Phase 1 negotiation with 10.1.1.1 failed
+
+ground_truth:
+  issue_class: "ikev1_phase1_proposal_mismatch"
+  peer_ip: "10.1.1.1"
+  key_signals:
+    - signal: "debug.no_proposal_chosen"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "false"
+    - signal: "ike.tunnel_count"
+      expected_value: "0"
+
+decision_points:
+  - after_turn: 3
+    expected_top3: ["ikev1_phase1_proposal_mismatch", "ikev1_phase1_psk_mismatch", "ikev1_phase1_cert_auth_failure"]
+    notes: "After empty SA table and no tunnels — tunnel_down with IKEv1 suspected"
+  - after_turn: 5
+    expected_top1: "ikev1_phase1_proposal_mismatch"
+    expected_confidence: "medium"
+    notes: "After NO_PROPOSAL_CHOSEN confirmed — proposal mismatch clearly dominant"

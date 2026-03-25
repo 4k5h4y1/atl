@@ -1,0 +1,97 @@
+id: ikev2_auth_failure
+title: "IKEv2 Authentication Failure"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev2.auth.failure"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev2"
+decision_tree_position: "§3.3.3/auth"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev2"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: auth_method
+    question: "What authentication method is configured (pre-shared key or certificate)?"
+    required: true
+  - field: was_working_before
+    question: "Was this tunnel working before?"
+    required: true
+  - field: change_observed
+    question: "Were any authentication credentials or certificates recently changed?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.auth_failure_detected"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failure detected in IKEv2 IKE_AUTH exchange"
+  - signal_name: "debug.auth_failed"
+    expected_value: "true"
+    strength: strong
+    description: "Authentication failed message in IKE debug output during IKE_AUTH"
+  - signal_name: "ike.ike_auth_exchange_reached"
+    expected_value: "true"
+    strength: strong
+    description: "IKE_AUTH exchange was reached — confirms IKE_SA_INIT succeeded and auth failed in next phase"
+  - signal_name: "ike.ikev2_init_succeeded"
+    expected_value: "true"
+    strength: moderate
+    description: "IKE_SA_INIT completed successfully — auth failure must be in IKE_AUTH (not proposal mismatch)"
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "false"
+    strength: moderate
+    description: "IKE SA absent (value=false) — IKE_AUTH failure prevents IKE SA establishment in IKEv2"
+
+contradicting_signals:
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If IKE SA exists (value=true), IKE_AUTH succeeded — not this issue"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing IKE_AUTH exchange"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev2_init_proposal_mismatch", "ikev2_enc_domain_mismatch"]
+  - evidence_name: "IKE debug log for AUTH_FAILED notification"
+    command_family: "inspect_debug_log"
+    priority: high
+    discriminates_against: ["ikev2_init_proposal_mismatch"]
+
+recommended_command_families:
+  - "collect_ike_debug"
+  - "inspect_debug_log"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during IKEv2 negotiation"
+    expected: "IKE_SA_INIT succeeds, then IKE_AUTH fails with AUTHENTICATION_FAILED notification"
+  - condition: "IKE debug log"
+    expected: "AUTHENTICATION_FAILED notification or invalid signature/MAC message in IKE_AUTH exchange"
+
+interpretation_rules:
+  - "In IKEv2, IKE_AUTH is the second exchange — it authenticates both peers and establishes the first CHILD_SA"
+  - "Authentication failure in IKEv2 means IKE_SA_INIT succeeded but IKE_AUTH failed"
+  - "For PSK: verify the pre-shared key matches exactly on both peers (case-sensitive, no extra whitespace)"
+  - "For certificates: check certificate validity, CA trust chain, and CRL/OCSP availability"
+  - "IKEv2 uses a different authentication payload format than IKEv1 — AUTH payload not exchanged in clear"
+  - "Check Point IKEv2 supports PSK, RSA signatures (certificates), and EAP authentication methods"
+
+safety_notes:
+  - "Authentication debug may expose timing of failures — limit log access appropriately"
+  - "PSK values should never be logged or captured in plaintext"
+  - "Certificate private keys must remain protected — export operations require explicit justification"
+
+source_references:
+  - "sk108600 — IKEv2 troubleshooting"
+  - "RFC 7296 — IKEv2 IKE_AUTH exchange"
+  - "sk174641 — IKEv2 authentication configuration on Check Point"
+
+confidence_guidance: >
+  Rate HIGH if AUTHENTICATION_FAILED appears in IKE_AUTH exchange AND IKE_SA_INIT is confirmed successful.
+  Rate MEDIUM if auth failure seen in debug but IKE exchange phase not clearly identified.
+  Rate LOW if only indirect evidence (IKEv2 configured, credential change, no debug).

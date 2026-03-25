@@ -1,0 +1,75 @@
+case_id: "iter_005_ikev2_auth_failure"
+title: "IKEv2 Authentication Failure — PSK Mismatch in IKE_AUTH Exchange"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev2"
+true_issue_class: "ikev2_auth_failure"
+difficulty: "medium"
+created_iteration: 7
+notes: >
+  IKEv2 tunnel fails at IKE_AUTH phase. IKE_SA_INIT succeeds (IKE SA is
+  established) but IKE_AUTH fails with AUTHENTICATION_FAILED notification.
+  Pre-shared key has been changed on one side only. The IKE_SA_table shows
+  an active IKE SA (Phase 1 equivalent) but SADB shows no Phase 2 SAs.
+  This tests IKEv2-specific signals and hypothesis scoring.
+
+transcript: |
+  [fw1]# vpn tu tlist
+  Tunnel information:
+    No active tunnels found.
+
+  [fw1]# fw tab -t IKE_SA_table -s
+  HOST          NAME           ID    #VALS  #PEAK  #SLINKS
+  localhost     IKE_SA_table   8171  1      1      0
+
+  [fw1]# fw tab -t SADB -s
+  HOST          NAME    ID    #VALS  #PEAK  #SLINKS
+  localhost     SADB    4096  0      1      0
+
+  [fw1]# grep -i "AUTHENTICATION_FAILED\|AUTH_FAILED" $FWDIR/log/iked.elg
+  2024-03-15T14:22:10.001 IKE: peer 198.51.100.5: IKE_SA_INIT completed successfully
+  2024-03-15T14:22:10.250 IKE: peer 198.51.100.5: IKE_AUTH initiated
+  2024-03-15T14:22:10.312 IKE: peer 198.51.100.5: AUTHENTICATION_FAILED received from peer
+  2024-03-15T14:22:10.313 IKE: peer 198.51.100.5: Phase 2 SA not established - AUTH failed
+
+ground_truth:
+  issue_class: "ikev2_auth_failure"
+  peer_ip: "198.51.100.5"
+  key_signals:
+    - signal: "debug.auth_failed"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "true"
+    - signal: "ipsec.phase2_sa_present"
+      expected_value: "false"
+  notes: >
+    IKE SA is present (IKE_SA_INIT succeeded) but SADB is empty and
+    AUTHENTICATION_FAILED is explicit in the log.
+
+decision_points:
+  - after_turn: 3
+    expected_top3:
+      - "ikev2_auth_failure"
+      - "ikev2_enc_domain_mismatch"
+      - "ikev2_init_proposal_mismatch"
+    notes: >
+      After SADB shows 0 SAs but IKE_SA_table shows 1 SA, the Phase 1/2
+      split signal should rank auth_failure and enc_domain_mismatch above
+      init_proposal_mismatch (which would show 0 IKE SAs, not 1).
+  - after_turn: 4
+    expected_top3:
+      - "ikev2_auth_failure"
+      - "ikev2_enc_domain_mismatch"
+      - "ikev2_init_proposal_mismatch"
+    notes: >
+      After the grep output shows explicit AUTHENTICATION_FAILED in IKE_AUTH,
+      ikev2_auth_failure must be rank #1.
+
+parser_coverage_notes: >
+  Requires:
+  - ike_debug_log.py: debug.auth_failed signal from AUTHENTICATION_FAILED pattern
+  - sadb_table.py: ipsec.phase2_sa_count=0 and ipsec.phase2_sa_present=false
+  - ike_sa_table.py: ike.phase1_sa_present=true from #VALS=1 in IKE_SA_table
+  The combination of IKE SA present + Phase 2 absent + auth_failed is the
+  discriminating pattern for ikev2_auth_failure.

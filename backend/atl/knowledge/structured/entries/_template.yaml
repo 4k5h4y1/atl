@@ -1,0 +1,71 @@
+# ATL Knowledge Entry Template
+# Copy this file, rename to your_issue_id.yaml, fill in the fields.
+# The loader auto-discovers all .yaml files in this directory (except _schema.yaml and _template.yaml).
+#
+# Think of each entry as an IPS signature — it tells the reasoning engine
+# what signals to look for, how strongly they point to this issue, and
+# what commands to recommend.
+
+id: your_unique_id_here          # snake_case, must be unique across all entries
+title: "Human-Readable Title"
+issue_mode: tunnel_down           # tunnel_down | traffic_failure | intermittent
+issue_class: "tunnel_down.ikev2.category.subcategory"   # dot-notation hierarchy
+applies_to_versions: ["R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev2"   # ikev1 | ikev2 | both | null (null = version-agnostic)
+decision_tree_position: "§X.X.X"  # reference to ATL decision tree section
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  # Add conditions that MUST be true before this entry is even considered.
+  # Unknown values pass through (won't filter out).
+
+triage_questions:                  # Optional — questions to ask the TAC engineer
+  - field: peer_ip
+    question: "What is the peer IP address?"
+    required: true
+
+supporting_signals:
+  # These are the log signals that point TO this issue.
+  # signal_name must match what your parsers extract.
+  - signal_name: "your.signal.name"
+    expected_value: "true"
+    strength: strong               # strong=3.0 | moderate=1.5 | weak=0.5
+    description: "Why this signal supports this hypothesis"
+
+contradicting_signals:
+  # Signals that RULE OUT this issue. Penalty = strength × 2.0
+  # Example: if phase1 is up, it contradicts a phase1 failure hypothesis
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "Phase 1 SA is established — this isn't a phase 1 issue"
+
+missing_evidence_targets:
+  # Evidence NOT yet collected that would confirm or rule out this hypothesis
+  - evidence_name: "Description of what evidence is needed"
+    command_family: "collect_ike_debug"    # must be from approved command families
+    priority: high                         # high | medium | low
+    discriminates_against: ["other_entry_id"]  # which OTHER entries this evidence helps rule out
+
+recommended_command_families:
+  - "collect_ike_debug"
+  - "inspect_encryption_domain"
+
+expected_outputs:
+  - condition: "When you run vpn debug ikeon"
+    expected: "What the output should show if this hypothesis is correct"
+
+interpretation_rules:
+  - "Step-by-step guidance for interpreting evidence"
+  - "These get fed to the LLM when this entry is the active hypothesis"
+
+safety_notes:
+  - "Any operational warnings about the recommended commands"
+
+source_references:
+  - "sk article numbers, RFCs, or internal references"
+
+confidence_guidance: >
+  Rate HIGH if [strong direct evidence]. Rate MEDIUM if [partial evidence].
+  Rate LOW if [only circumstantial].

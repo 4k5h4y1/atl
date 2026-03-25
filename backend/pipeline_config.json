@@ -1,0 +1,13 @@
+{
+  "log_detector": true,
+  "input_classifier": true,
+  "triage_extractor": true,
+  "segmenter": true,
+  "metadata_extractor": true,
+  "parser_dispatcher": true,
+  "preranker": false,
+  "evidence_gap": false,
+  "llm_synthesizer": false,
+  "output_validator": true,
+  "question_engine": true
+}

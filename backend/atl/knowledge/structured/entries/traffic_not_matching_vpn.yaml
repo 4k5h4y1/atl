@@ -1,0 +1,87 @@
+id: traffic_not_matching_vpn
+title: "Traffic Not Matching VPN Encryption Domain"
+issue_mode: traffic_failure
+issue_class: "traffic_failure.not_matching_vpn"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: null
+decision_tree_position: "§3.4"
+
+preconditions:
+  - "issue_mode == traffic_failure"
+  - "ike.phase1_sa_present == true"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address of the VPN tunnel?"
+    required: true
+  - field: src_ip
+    question: "What is the source IP of the failing traffic?"
+    required: true
+  - field: dst_ip
+    question: "What is the destination IP of the failing traffic?"
+    required: true
+  - field: tunnel_status
+    question: "Is the VPN tunnel confirmed as UP (Phase 1 and Phase 2 established)?"
+    required: true
+
+supporting_signals:
+  - signal_name: "traffic.reaches_vpn_path"
+    expected_value: "false"
+    strength: strong
+    description: "Traffic does not reach the VPN encryption path — bypasses the tunnel entirely"
+  - signal_name: "enc_domain.mismatch_possible"
+    expected_value: "true"
+    strength: moderate
+    description: "Traffic source or destination IPs may not be covered by the defined encryption domain"
+
+contradicting_signals:
+  - signal_name: "traffic.reaches_vpn_path"
+    expected_value: "true"
+    strength: strong
+    description: "If traffic reaches the VPN path (value=true), the matching issue is elsewhere"
+
+missing_evidence_targets:
+  - evidence_name: "fw monitor capture showing traffic path"
+    command_family: "collect_fw_monitor"
+    priority: high
+    discriminates_against: ["traffic_rulebase_block", "traffic_drop_in_kernel"]
+  - evidence_name: "Encryption domain definition"
+    command_family: "inspect_encryption_domain"
+    priority: high
+    discriminates_against: ["traffic_enc_domain_overlap"]
+  - evidence_name: "Kernel drop log"
+    command_family: "collect_zdebug_drop"
+    priority: medium
+    discriminates_against: ["traffic_drop_in_kernel"]
+
+recommended_command_families:
+  - "collect_fw_monitor"
+  - "inspect_encryption_domain"
+  - "collect_zdebug_drop"
+
+expected_outputs:
+  - condition: "fw monitor -e 'host <src_ip>' output"
+    expected: "Traffic visible at firewall but not processed through VPN encryption — exits as cleartext"
+  - condition: "Encryption domain inspection"
+    expected: "Source or destination IP is not within the defined VPN encryption domain"
+
+interpretation_rules:
+  - "If traffic is visible in fw monitor but exits without VPN encryption, the traffic does not match the encryption domain"
+  - "Check that the source IP falls within the local encryption domain and destination within the peer's encryption domain"
+  - "NAT applied before VPN matching can change the source IP — VPN matching may occur before or after NAT depending on rule order"
+  - "On Check Point, VPN matching uses the encryption domain objects — verify the objects include the correct subnets"
+  - "If the host was recently added or moved, the encryption domain object may not have been updated"
+
+safety_notes:
+  - "fw monitor is read-only and generally safe — it does not affect traffic"
+  - "Output may reveal internal network topology — handle with appropriate access controls"
+
+source_references:
+  - "sk30997 — VPN traffic matching and encryption domain"
+  - "sk108600 — VPN traffic troubleshooting"
+
+confidence_guidance: >
+  Rate HIGH if fw monitor confirms traffic exits as cleartext despite tunnel being up.
+  Rate MEDIUM if encryption domain inspection shows the IP is outside the defined domain.
+  Rate LOW if only reported symptom is traffic not passing through an established tunnel.

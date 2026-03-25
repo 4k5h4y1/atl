@@ -1,0 +1,92 @@
+id: intermittent_traffic_failure
+title: "Intermittent VPN Traffic Failure"
+issue_mode: intermittent
+issue_class: "intermittent.traffic_failure"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: null
+decision_tree_position: "§3.5"
+
+preconditions:
+  - "issue_mode == intermittent"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address of the affected VPN tunnel?"
+    required: true
+  - field: failure_pattern
+    question: "What is the pattern of traffic failure? (e.g., periodic packet loss, drops under load, specific application)"
+    required: true
+  - field: tunnel_status_during_failure
+    question: "Is the VPN tunnel (Phase 1 and Phase 2) confirmed as UP during the traffic failure?"
+    required: true
+  - field: affected_applications
+    question: "Which applications or traffic types are affected? Are some flows OK while others fail?"
+    required: false
+
+supporting_signals:
+  - signal_name: "traffic.drop_detected"
+    expected_value: "true"
+    strength: moderate
+    description: "Traffic drops detected during the failure window — confirms traffic-level issue rather than tunnel-level"
+  - signal_name: "system.cpu_high"
+    expected_value: "true"
+    strength: moderate
+    description: "High gateway CPU may cause packet processing delays or drops in VPN path"
+
+contradicting_signals: []
+
+missing_evidence_targets:
+  - evidence_name: "Kernel drop log during failure window"
+    command_family: "collect_zdebug_drop"
+    priority: high
+    discriminates_against: ["intermittent_tunnel_drop"]
+  - evidence_name: "fw monitor capture during traffic failure"
+    command_family: "collect_fw_monitor"
+    priority: high
+    discriminates_against: ["intermittent_tunnel_drop"]
+  - evidence_name: "tcpdump on internal and external interfaces during failure"
+    command_family: "collect_tcpdump"
+    priority: medium
+    discriminates_against: ["intermittent_tunnel_drop"]
+  - evidence_name: "System resource utilization during failure"
+    command_family: "inspect_system_resources"
+    priority: medium
+    discriminates_against: ["intermittent_tunnel_drop"]
+
+recommended_command_families:
+  - "collect_zdebug_drop"
+  - "collect_fw_monitor"
+  - "collect_tcpdump"
+  - "inspect_system_resources"
+
+expected_outputs:
+  - condition: "zdebug drop output during failure"
+    expected: "Drop entries with specific reason codes appearing only during failure window — not seen during normal operation"
+  - condition: "fw monitor during failure"
+    expected: "Packets entering firewall but not exiting, or IPsec SA lookups failing for specific flows"
+
+interpretation_rules:
+  - "CRITICAL STRATEGY: All evidence must be collected DURING the failure window — post-recovery collection rarely reveals the cause"
+  - "Key distinction from intermittent_tunnel_drop: the VPN tunnel (SA) remains established during traffic failure"
+  - "Common causes: MTU/fragmentation issues causing large packets to drop, asymmetric routing through cluster, CoreXL affinity causing IPsec SA lookup on wrong instance"
+  - "MTU issues: VPN adds ESP header overhead — if cleartext MTU is 1500, encrypted packet may exceed next-hop MTU"
+  - "CoreXL multi-instance: if traffic arrives on a different core than where the IPsec SA was established, the lookup fails"
+  - "Anti-spoofing: if return traffic arrives via unexpected interface, anti-spoofing may drop it"
+  - "PMTU discovery: check if ICMP unreachable (fragmentation needed) messages are being generated and forwarded"
+  - "For application-specific failures: determine if TCP or UDP, check for SYN/SYN-ACK vs data packet drops"
+
+safety_notes:
+  - "Extended debug and fw monitor collection during business hours may impact gateway performance"
+  - "tcpdump captures raw traffic including potentially sensitive data — secure output files immediately"
+  - "Coordinate collection with operations team — extended captures on high-throughput gateways need careful sizing"
+
+source_references:
+  - "sk108600 — Intermittent VPN traffic troubleshooting"
+  - "sk98546 — MTU and fragmentation issues in VPN"
+  - "sk33476 — CoreXL and IPsec SA affinity"
+
+confidence_guidance: >
+  Rate HIGH if zdebug drop or fw monitor collected during failure window shows specific repeatable drop pattern.
+  Rate MEDIUM if failure is correlated with system events (CPU, MTU) but direct drop evidence not yet collected.
+  Rate LOW if only reported symptom without evidence from the failure window.

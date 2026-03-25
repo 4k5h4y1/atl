@@ -1,0 +1,86 @@
+id: traffic_rulebase_block
+title: "Traffic Blocked by Explicit Rulebase Rule"
+issue_mode: traffic_failure
+issue_class: "traffic_failure.rulebase_block"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: null
+decision_tree_position: "§3.4"
+
+preconditions:
+  - "issue_mode == traffic_failure"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address of the VPN tunnel?"
+    required: true
+  - field: src_ip
+    question: "What is the source IP of the failing traffic?"
+    required: true
+  - field: dst_ip
+    question: "What is the destination IP of the failing traffic?"
+    required: true
+  - field: protocol_port
+    question: "What protocol and destination port is the failing traffic using?"
+    required: false
+  - field: recent_policy_change
+    question: "Was a security policy change recently pushed?"
+    required: false
+
+supporting_signals:
+  - signal_name: "traffic.drop_detected"
+    expected_value: "true"
+    strength: moderate
+    description: "Traffic drops detected — consistent with policy-level block"
+  - signal_name: "policy.rulebase_drop"
+    expected_value: "true"
+    strength: strong
+    description: "An explicit deny rule in the rulebase is blocking the VPN traffic"
+
+contradicting_signals:
+  - signal_name: "traffic.reaches_vpn_path"
+    expected_value: "false"
+    strength: moderate
+    description: "If traffic does not reach VPN path at all (value=false), the issue is matching/routing rather than post-decryption rulebase"
+
+missing_evidence_targets:
+  - evidence_name: "Policy rulebase for the specific traffic flow"
+    command_family: "inspect_policy_rules"
+    priority: high
+    discriminates_against: ["traffic_implicit_rule_mismatch", "traffic_drop_in_kernel"]
+  - evidence_name: "Kernel drop log showing rule number"
+    command_family: "collect_zdebug_drop"
+    priority: high
+    discriminates_against: ["traffic_drop_in_kernel", "traffic_implicit_rule_mismatch"]
+
+recommended_command_families:
+  - "inspect_policy_rules"
+  - "collect_zdebug_drop"
+
+expected_outputs:
+  - condition: "zdebug drop output for affected flow"
+    expected: "Drop message showing explicit rule number (rule_uid) as the drop reason, with action=drop"
+  - condition: "SmartLog / policy simulation"
+    expected: "A deny rule matches the traffic before any accept rule for this flow"
+
+interpretation_rules:
+  - "An explicit drop rule is matching VPN traffic before the permit rule — check rule order"
+  - "VPN decrypted traffic may need an explicit rule to permit it after decryption"
+  - "In traditional VPN mode, decrypted traffic is re-inspected against the rulebase — ensure a permit rule exists"
+  - "Check the rule that matches using zdebug drop output — the rule_uid identifies the specific blocking rule"
+  - "If a recent policy push is involved, compare before/after rules for the affected traffic"
+  - "Application control or HTTPS inspection rules can also block VPN traffic if applied to the relevant profile"
+
+safety_notes:
+  - "Adding permissive rules to fix a block should be reviewed for security implications"
+  - "zdebug drop generates kernel debug output — limit to targeted flows to avoid performance impact"
+
+source_references:
+  - "sk108600 — VPN traffic and policy troubleshooting"
+  - "sk25835 — VPN traffic rule ordering"
+  - "sk17611 — Using zdebug drop for policy drop analysis"
+
+confidence_guidance: >
+  Rate HIGH if zdebug drop explicitly shows an explicit deny rule UID as the drop reason.
+  Rate MEDIUM if fw monitor shows traffic dropped after decryption and a deny rule is found in rulebase review.
+  Rate LOW if only reported symptom without log or policy evidence.

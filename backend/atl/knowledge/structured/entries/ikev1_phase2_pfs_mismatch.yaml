@@ -1,0 +1,87 @@
+id: ikev1_phase2_pfs_mismatch
+title: "IKEv1 Phase 2 PFS (Perfect Forward Secrecy) Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase2.pfs_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.2"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+  - "ike.phase1_sa_present == true"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: phase1_confirmed_up
+    question: "Is Phase 1 (IKE SA) confirmed as established?"
+    required: true
+  - field: pfs_config_local
+    question: "Is Perfect Forward Secrecy (PFS) enabled locally?"
+    required: false
+  - field: pfs_config_peer
+    question: "Is Perfect Forward Secrecy (PFS) enabled on the peer side?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ipsec.pfs_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "PFS configuration mismatch detected between local and peer during Quick Mode"
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "false"
+    strength: moderate
+    description: "No Phase 2 SA exists while Phase 1 is established — consistent with QM failure"
+
+contradicting_signals:
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 2 SA exists (value=true), Phase 2 negotiation succeeded — not this issue"
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "If transform set mismatch is detected, PFS mismatch is a secondary concern"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing PFS-related Quick Mode failure"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase2_proposal_mismatch", "ikev1_phase2_enc_domain_mismatch"]
+  - evidence_name: "Phase 2 SA table"
+    command_family: "inspect_phase2_state"
+    priority: high
+    discriminates_against: ["ikev1_phase2_proposal_mismatch"]
+
+recommended_command_families:
+  - "collect_ike_debug"
+  - "inspect_phase2_state"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during Quick Mode"
+    expected: "KE payload present in QM1 (PFS enabled locally) but absent or unexpected in peer's QM response"
+  - condition: "Phase 2 SA table"
+    expected: "No IPsec SA entries for peer while Phase 1 SA table shows active IKE SA"
+
+interpretation_rules:
+  - "PFS requires both peers to agree: either both enable it (with matching DH group) or both disable it"
+  - "If one peer sends a KE (Key Exchange) payload in Quick Mode and the other does not, negotiation fails"
+  - "PFS DH group must also match — one peer using Group 2 and another using Group 14 will fail"
+  - "On Check Point, PFS is configured per VPN community under Encryption properties"
+  - "Common scenario: Check Point default enables PFS but third-party peer has it disabled"
+
+safety_notes:
+  - "PFS settings are in the VPN community configuration — changes require policy push"
+  - "Disabling PFS reduces forward secrecy but may be required for third-party interoperability"
+
+source_references:
+  - "sk108600 — IKE Phase 2 troubleshooting"
+  - "sk108600 — PFS configuration in VPN communities"
+
+confidence_guidance: >
+  Rate HIGH if pfs_mismatch_detected signal is present AND Phase 1 SA is confirmed up.
+  Rate MEDIUM if Phase 2 SA absent, Phase 1 present, and one peer has PFS disabled while other has it enabled.
+  Rate LOW if only configuration discrepancy observed without debug evidence.

@@ -1,0 +1,99 @@
+case_id: "iter_007_ikev2_auth_failure"
+title: "IKEv2 Auth Failure — IKE_SA_INIT OK, IKE_AUTH AUTHENTICATION_FAILED"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev2"
+true_issue_class: "ikev2_auth_failure"
+difficulty: "medium"
+created_iteration: 7
+notes: >
+  This fixture covers the Iteration 7 scenario: an IKEv2 tunnel is down because
+  IKE_SA_INIT succeeded but IKE_AUTH failed with AUTHENTICATION_FAILED.
+
+  The distinguishing characteristic vs ikev2_init_proposal_mismatch is that
+  IKE_SA_INIT completes successfully and IKE_AUTH is reached before failing.
+  The new IkeV2DebugParser extracts ike.auth_failure_detected=true and
+  ike.ike_auth_exchange_reached=true, which strongly supports ikev2_auth_failure
+  and contradicts ikev2_init_proposal_mismatch (init succeeded).
+
+  Turn 1: Natural language description
+  Turn 2: vpn tu tlist (empty)
+  Turn 3: fw tab -t IKE_SA_table (0 SAs)
+  Turn 4: vpn debug ikeon output (IKE_SA_INIT OK + IKE_AUTH AUTHENTICATION_FAILED)
+
+transcript: |
+  [User sends message 1 — natural language]
+  IKEv2 tunnel to 203.0.113.5 is down. It was working yesterday.
+  The peer uses PSK authentication. Phase 1 seems to fail immediately.
+
+  [User sends message 2 — vpn tu tlist output]
+  [fw1]# vpn tu tlist
+  Tunnel list is empty (0 tunnels established)
+
+  [User sends message 3 — IKE SA table]
+  [fw1]# fw tab -t IKE_SA_table -s
+  HOST          NAME           ID    #VALS  #PEAK  #SLINKS
+  localhost     IKE_SA_table   8171  0      0      0
+
+  [User sends message 4 — vpn debug ikeon output]
+  [fw1]# vpn debug ikeon
+  2024-01-20 10:00:01 IKEv2: Initiating IKE_SA_INIT with peer 203.0.113.5
+  2024-01-20 10:00:01 IKEv2: IKE_SA_INIT request sent to 203.0.113.5
+  2024-01-20 10:00:01 IKEv2: IKE_SA_INIT response received from peer 203.0.113.5
+  2024-01-20 10:00:01 IKEv2: IKE_SA_INIT exchange completed successfully
+  2024-01-20 10:00:02 IKEv2: IKE_AUTH request sent to 203.0.113.5 (PSK)
+  2024-01-20 10:00:02 IKEv2: AUTHENTICATION_FAILED received from peer 203.0.113.5
+  2024-01-20 10:00:02 IKEv2: IKE negotiation with 203.0.113.5 FAILED
+
+ground_truth:
+  issue_class: "ikev2_auth_failure"
+  peer_ip: "203.0.113.5"
+  key_signals:
+    - signal: "ike.auth_failure_detected"
+      expected_value: "true"
+    - signal: "ike.ike_auth_exchange_reached"
+      expected_value: "true"
+    - signal: "ike.ikev2_init_succeeded"
+      expected_value: "true"
+    - signal: "debug.auth_failed"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "false"
+
+decision_points:
+  - after_turn: 1
+    expected_top3:
+      - "ikev2_auth_failure"
+      - "ikev2_init_proposal_mismatch"
+      - "ikev1_phase1_proposal_mismatch"
+    notes: >
+      After NL description only: IKEv2 tunnel down, PSK auth, worked before.
+      Auth failure and init mismatch are both plausible. IKEv1 entries may rank
+      due to no IKE version confirmation yet.
+
+  - after_turn: 4
+    expected_top3:
+      - "ikev2_auth_failure"
+      - "ikev2_enc_domain_mismatch"
+      - "ikev2_init_proposal_mismatch"
+    notes: >
+      After vpn debug ikeon with AUTHENTICATION_FAILED in IKE_AUTH context:
+      ikev2_auth_failure must be #1. ike.ikev2_init_succeeded=true contradicts
+      ikev2_init_proposal_mismatch (which expects init to fail). The key
+      discriminating signals are ike.auth_failure_detected=true and
+      ike.ike_auth_exchange_reached=true.
+
+parser_validation:
+  - "IkeV2DebugParser must extract ike.auth_failure_detected=true from turn 4 output"
+  - "IkeV2DebugParser must extract ike.ike_auth_exchange_reached=true from turn 4 output"
+  - "IkeV2DebugParser must extract ike.ikev2_init_succeeded=true from turn 4 output"
+  - "IkeV2DebugParser must extract debug.auth_failed=true from turn 4 output"
+  - "Parser status must be 'parsed' (not 'partial' or 'unparsed')"
+  - "conn.peer_ip must be '203.0.113.5'"
+
+chat_flow_invariants:
+  - "Session must accumulate signals from all 4 turns"
+  - "After turn 4, ike.auth_failure_detected signal must be in session DB"
+  - "contradictions field must be [] (no contradictions — SA_INIT succeeded and IKE_AUTH failed is consistent)"
+  - "After turn 4, recommended_next_step.command_family must not be 'collect_ikev2_debug' (already used)"

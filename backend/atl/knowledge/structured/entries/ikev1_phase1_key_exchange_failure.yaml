@@ -1,0 +1,93 @@
+id: ikev1_phase1_key_exchange_failure
+title: "IKEv1 Phase 1 Key Exchange Failure"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase1.key_exchange_failure"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.1/round2"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: was_working_before
+    question: "Was this tunnel working before?"
+    required: true
+  - field: nat_device_between_peers
+    question: "Is there a NAT device between the two VPN peers?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.phase1_round_reached"
+    expected_value: "2"
+    strength: strong
+    description: "Negotiation reaches round 2 (key exchange packets), then fails — consistent with DH failure"
+  - signal_name: "debug.key_exchange_failed"
+    expected_value: "true"
+    strength: strong
+    description: "Key exchange failure message in IKE debug log"
+  - signal_name: "nat.nat_traversal_detected"
+    expected_value: "true"
+    strength: moderate
+    description: "NAT device detected between peers — NAT can corrupt DH payloads"
+
+contradicting_signals:
+  - signal_name: "ike.phase1_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 1 SA exists (value=true), Phase 1 completed successfully — different problem"
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: strong
+    description: "If proposal mismatch is detected, failure is at round 1, not round 2"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing key exchange packets"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase1_proposal_mismatch", "ikev1_phase1_psk_mismatch"]
+  - evidence_name: "Phase 1 SA table"
+    command_family: "inspect_phase1_state"
+    priority: high
+    discriminates_against: ["ikev1_phase2_proposal_mismatch"]
+  - evidence_name: "NAT traversal status"
+    command_family: "inspect_nat_traversal"
+    priority: medium
+    discriminates_against: ["ikev1_phase1_proposal_mismatch"]
+
+recommended_command_families:
+  - "inspect_phase1_state"
+  - "collect_ike_debug"
+  - "inspect_nat_traversal"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during negotiation"
+    expected: "Should show successful MM1/MM2 (proposal) exchange, then failure at MM3/MM4 (key exchange)"
+  - condition: "fw tab -t IKE_SA_table -s"
+    expected: "No completed Phase 1 SA for affected peer"
+
+interpretation_rules:
+  - "IKEv1 Main Mode round 2 covers Diffie-Hellman key exchange (MM3/MM4 in 6-packet exchange)"
+  - "Check DH group agreement — even if proposal accepted, DH group mismatch causes round 2 failure"
+  - "NAT-T (UDP 4500) encapsulation can interfere with DH payloads on some intermediate devices"
+  - "Check for MTU issues — large DH payloads may be fragmented and dropped by intermediate routers"
+
+safety_notes:
+  - "vpn debug ikeon generates verbose output — collect for a short window (30-60s) only"
+  - "Debug output may contain sensitive key material — handle accordingly"
+  - "inspect_nat_traversal commands are read-only and safe"
+
+source_references:
+  - "sk108600 — IKE Phase 1 troubleshooting"
+  - "sk108600 — NAT-T and DH group interaction"
+  - "RFC 2409 — IKEv1 Main Mode packet exchange"
+
+confidence_guidance: >
+  Rate HIGH if debug shows successful MM1/MM2 exchange followed by explicit key exchange failure message.
+  Rate MEDIUM if Phase 1 SA is absent and NAT is confirmed between peers.
+  Rate LOW if only indirect evidence (tunnel down, NAT present, no debug collected).

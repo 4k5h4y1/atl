@@ -1,0 +1,56 @@
+case_id: "iter_002_raw_log_drop"
+title: "Raw iked.elg Paste — IKEv1 Phase 1 Proposal Mismatch via /message endpoint"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev1"
+true_issue_class: "ikev1_phase1_proposal_mismatch"
+difficulty: "easy"
+created_iteration: 2
+notes: >
+  This fixture covers the Iteration 2 scenario: an engineer pastes raw iked.elg
+  output directly into /message (no prior session, no prior transcript context).
+  The endpoint must:
+  1. Classify input as log_file / iked_elg
+  2. Extract signals (NO_PROPOSAL_CHOSEN, phase1_sa_present=false)
+  3. Persist signals to DB as a synthetic Turn
+  4. Return acknowledgment with extracted signal count
+
+transcript: |
+  [engineer pastes raw log content — no command prompt context]
+
+  2024-01-15T10:23:44.001 [IKE] Initiating Main Mode negotiation with peer 203.0.113.50
+  2024-01-15T10:23:44.002 [IKE] Sending proposal: AES-256/SHA-256/DH-Group-2/PSK/86400s
+  2024-01-15T10:23:44.100 [IKE] Received response from peer 203.0.113.50
+  2024-01-15T10:23:44.101 [IKE] ERROR: NO_PROPOSAL_CHOSEN received from peer 203.0.113.50
+  2024-01-15T10:23:44.102 [IKE] Phase 1 negotiation FAILED for peer 203.0.113.50
+  2024-01-15T10:23:44.103 [IKE] Peer 203.0.113.50 rejected our proposal (no matching transform)
+  2024-01-15T10:23:44.200 [IKE] Retrying negotiation with peer 203.0.113.50 (attempt 2/3)
+  2024-01-15T10:23:45.001 [IKE] Sending proposal: AES-256/SHA-256/DH-Group-2/PSK/86400s
+  2024-01-15T10:23:45.102 [IKE] ERROR: NO_PROPOSAL_CHOSEN received from peer 203.0.113.50
+  2024-01-15T10:23:45.103 [IKE] Phase 1 negotiation FAILED for peer 203.0.113.50
+  2024-01-15T10:23:45.200 [IKE] Max retries reached for peer 203.0.113.50, giving up
+
+ground_truth:
+  issue_class: "ikev1_phase1_proposal_mismatch"
+  peer_ip: "203.0.113.50"
+  key_signals:
+    - signal: "debug.no_proposal_chosen"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "false"
+
+decision_points:
+  - after_turn: 1
+    expected_top3:
+      - "ikev1_phase1_proposal_mismatch"
+      - "ikev1_phase1_key_exchange_failure"
+      - "ikev1_phase1_psk_mismatch"
+    notes: >
+      After a single /message call with raw iked.elg content,
+      NO_PROPOSAL_CHOSEN signal should push proposal_mismatch to rank 1.
+
+persistence_invariants:
+  - "After /message returns 200, at least one Turn row must exist in DB with canonical_command_family='adaptive_log_file'"
+  - "Signal rows for debug.no_proposal_chosen and ike.phase1_sa_present must be linked to that Turn"
+  - "After backend restart, /analyze should reconstruct the hypothesis from DB signals alone (no in-memory state required)"

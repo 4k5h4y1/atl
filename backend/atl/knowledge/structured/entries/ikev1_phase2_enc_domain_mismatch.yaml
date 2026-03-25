@@ -1,0 +1,88 @@
+id: ikev1_phase2_enc_domain_mismatch
+title: "IKEv1 Phase 2 Encryption Domain Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase2.enc_domain_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.2"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+  - "ike.phase1_sa_present == true"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: phase1_confirmed_up
+    question: "Is Phase 1 (IKE SA) confirmed as established?"
+    required: true
+  - field: enc_domain_local
+    question: "What is the local encryption domain (VPN network/subnet)?"
+    required: false
+  - field: enc_domain_peer
+    question: "What encryption domain is the peer expecting?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "false"
+    strength: moderate
+    description: "Phase 2 SA absent while Phase 1 exists — consistent with Quick Mode failure due to domain mismatch"
+  - signal_name: "enc_domain.mismatch_possible"
+    expected_value: "true"
+    strength: strong
+    description: "Encryption domain mismatch is likely based on configured topology"
+  - signal_name: "debug.enc_domain_mismatch"
+    expected_value: "true"
+    strength: strong
+    description: "Encryption domain mismatch error in IKE debug or kernel log"
+
+contradicting_signals:
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 2 SA exists (value=true), Quick Mode succeeded — encryption domain is not the issue"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing Quick Mode ID payloads"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase2_proposal_mismatch", "ikev1_phase2_pfs_mismatch"]
+  - evidence_name: "Encryption domain configuration"
+    command_family: "inspect_encryption_domain"
+    priority: high
+    discriminates_against: ["ikev1_phase2_proposal_mismatch"]
+
+recommended_command_families:
+  - "inspect_encryption_domain"
+  - "collect_ike_debug"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during Quick Mode"
+    expected: "ID payload mismatch between local and peer encryption domains in QM exchange"
+  - condition: "VPN encryption domain inspection"
+    expected: "Local encryption domain does not match what peer expects based on its own configuration"
+
+interpretation_rules:
+  - "In IKEv1 Quick Mode, ID payloads define the traffic selectors (encryption domains) for each peer"
+  - "If local ID payload does not match what the peer expects, Quick Mode fails with TS_UNACCEPTABLE or similar"
+  - "Common cause: NAT applied to VPN traffic changes the source IP from the encryption domain subnet"
+  - "On Check Point, verify VPN community topology and encryption domain object definitions"
+  - "Overlapping or incorrectly defined encryption domains can cause tunnel establishment failures"
+  - "Check that the encryption domain on both sides includes exactly the networks that need to communicate"
+
+safety_notes:
+  - "Encryption domain changes require a policy push and may temporarily disrupt all VPN tunnels"
+  - "Verify encryption domain changes with the peer administrator before applying"
+
+source_references:
+  - "sk108600 — IKE Phase 2 troubleshooting"
+  - "sk19100 — Encryption domain definition and VPN topology"
+
+confidence_guidance: >
+  Rate HIGH if debug.enc_domain_mismatch signal is present AND Phase 1 SA confirmed up.
+  Rate MEDIUM if Phase 2 SA absent, Phase 1 present, and encryption domain difference is identified.
+  Rate LOW if only configuration review suggests possible mismatch without debug evidence.

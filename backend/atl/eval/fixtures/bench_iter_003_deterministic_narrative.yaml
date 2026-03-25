@@ -1,0 +1,62 @@
+case_id: "iter_003_deterministic_narrative"
+title: "Deterministic Narrative Quality — NO_PROPOSAL_CHOSEN with Rich Evidence"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev1"
+true_issue_class: "ikev1_phase1_proposal_mismatch"
+difficulty: "easy"
+created_iteration: 3
+notes: >
+  This fixture tests the Iteration 3 improvement: the degraded-mode rationale
+  must be a real evidence-grounded narrative rather than the mechanical
+  "Deterministic pre-rank score: 7.5. LLM synthesis unavailable (llm_failed)."
+  string.
+
+  The rationale for rank #1 must contain:
+    - Rank position ("Ranked #1 of N candidates")
+    - Supporting signal names and values
+    - At least one interpretation rule from the YAML entry
+    - Confidence band summary
+
+  Additionally, the degraded response must now include:
+    - recommended_next_step (not null) with command_family and rationale
+    - citations array with sk article references
+
+transcript: |
+  [fw1]# fw tab -t IKE_SA_table -s
+  HOST          NAME           ID    #VALS  #PEAK  #SLINKS
+  localhost     IKE_SA_table   8171  0      0      0
+
+  [fw1]# vpn debug trunc
+  <debug output truncated>
+  IKE Phase 1 (Main Mode): Initiating with peer 198.51.100.1
+  My proposal: AES-256/SHA-256/DH-Group-2/PSK/86400s
+  Received: NO_PROPOSAL_CHOSEN from 198.51.100.1
+  Phase 1 negotiation FAILED for peer 198.51.100.1
+
+ground_truth:
+  issue_class: "ikev1_phase1_proposal_mismatch"
+  peer_ip: "198.51.100.1"
+  key_signals:
+    - signal: "debug.no_proposal_chosen"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "false"
+
+decision_points:
+  - after_turn: 2
+    expected_top3:
+      - "ikev1_phase1_proposal_mismatch"
+      - "ikev1_phase1_key_exchange_failure"
+      - "ikev1_phase1_psk_mismatch"
+    notes: >
+      After two turns, proposal_mismatch should be rank #1.
+
+narrative_quality_assertions:
+  - "rationale must NOT contain 'Deterministic pre-rank score: X. LLM synthesis unavailable'"
+  - "rationale must contain 'Ranked #'"
+  - "rationale must contain 'Supporting evidence'"
+  - "recommended_next_step must not be null"
+  - "citations must be non-empty"
+  - "citations must reference sk108600 or sk159845"

@@ -1,0 +1,84 @@
+id: ikev2_enc_domain_mismatch
+title: "IKEv2 Traffic Selector / Encryption Domain Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev2.auth.enc_domain_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev2"
+decision_tree_position: "§3.3.3/auth"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev2"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: phase1_confirmed_up
+    question: "Is the IKE SA (IKE_SA_INIT + IKE_AUTH) confirmed as established?"
+    required: false
+  - field: enc_domain_local
+    question: "What is the local traffic selector / encryption domain?"
+    required: false
+  - field: enc_domain_peer
+    question: "What traffic selector / encryption domain is the peer expecting?"
+    required: false
+
+supporting_signals:
+  - signal_name: "enc_domain.mismatch_possible"
+    expected_value: "true"
+    strength: strong
+    description: "Encryption domain or traffic selector mismatch is likely based on topology"
+  - signal_name: "debug.enc_domain_mismatch"
+    expected_value: "true"
+    strength: strong
+    description: "Traffic selector mismatch or TS_UNACCEPTABLE notification in IKEv2 debug"
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "false"
+    strength: moderate
+    description: "No CHILD_SA established even after IKE SA is up — consistent with TS mismatch"
+
+contradicting_signals: []
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing IKE_AUTH traffic selector negotiation"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev2_init_proposal_mismatch", "ikev2_auth_failure"]
+  - evidence_name: "Encryption domain and VPN topology configuration"
+    command_family: "inspect_encryption_domain"
+    priority: high
+    discriminates_against: ["ikev2_auth_failure"]
+
+recommended_command_families:
+  - "inspect_encryption_domain"
+  - "collect_ike_debug"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during IKEv2 IKE_AUTH"
+    expected: "TS_UNACCEPTABLE notification returned, or CHILD_SA creation fails despite IKE SA establishment"
+  - condition: "Encryption domain inspection"
+    expected: "Local traffic selector does not encompass or match peer's expected traffic selector"
+
+interpretation_rules:
+  - "In IKEv2, traffic selectors (TS) are negotiated during IKE_AUTH (not in a separate Quick Mode)"
+  - "TS_UNACCEPTABLE is returned when initiator's proposed traffic selectors don't match responder's policy"
+  - "IKEv2 allows narrowing: responder can accept a subset of proposed TSi/TSr — this is not an error"
+  - "If IKE SA is established but no CHILD_SA exists, the traffic selector negotiation failed"
+  - "Check Point VPN domains (encryption domains) map to IKEv2 traffic selectors"
+  - "Verify both peers define the same encryption domain / network objects for the VPN community"
+
+safety_notes:
+  - "Encryption domain changes affect all traffic using the VPN community — test in maintenance window"
+  - "Traffic selector debugging reveals network topology — handle IKE logs with appropriate access controls"
+
+source_references:
+  - "sk108600 — IKEv2 troubleshooting"
+  - "RFC 7296 — IKEv2 traffic selector negotiation"
+  - "sk19100 — Encryption domain definition in Check Point VPN"
+
+confidence_guidance: >
+  Rate HIGH if TS_UNACCEPTABLE or enc_domain_mismatch signal is present in IKEv2 debug.
+  Rate MEDIUM if IKE SA is established but CHILD_SA is absent and encryption domain discrepancy is identified.
+  Rate LOW if only configuration review suggests possible mismatch without IKE debug evidence.

@@ -1,0 +1,104 @@
+id: intermittent_tunnel_drop
+title: "Intermittent VPN Tunnel Drop"
+issue_mode: intermittent
+issue_class: "intermittent.tunnel_drop"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: null
+decision_tree_position: "§3.5"
+
+preconditions:
+  - "issue_mode == intermittent"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address of the affected tunnel?"
+    required: true
+  - field: failure_pattern
+    question: "What is the pattern? (e.g., drops every N hours, at specific times, under load)"
+    required: true
+  - field: duration_of_issue
+    question: "How long has this intermittent issue been occurring?"
+    required: false
+  - field: system_events_correlated
+    question: "Are there system events (high CPU, policy push, maintenance) correlated with the drops?"
+    required: false
+  - field: vpn_failover_configured
+    question: "Is VPN link selection or failover configured?"
+    required: false
+
+supporting_signals:
+  - signal_name: "system.cpu_high"
+    expected_value: "true"
+    strength: moderate
+    description: "High CPU on gateway may cause IKE process delays leading to SA expiry and tunnel drop"
+  - signal_name: "ike.tunnel_count"
+    strength: moderate
+    description: "Variation in tunnel count over time — periodic drops and reestablishments visible"
+
+contradicting_signals: []
+
+missing_evidence_targets:
+  - evidence_name: "System resource utilization during failure"
+    command_family: "inspect_system_resources"
+    priority: high
+    discriminates_against: ["intermittent_traffic_failure"]
+  - evidence_name: "Tunnel list state before, during, and after failure"
+    command_family: "inspect_tunnel_list"
+    priority: high
+    discriminates_against: ["intermittent_traffic_failure"]
+  - evidence_name: "Packet capture during tunnel drop event"
+    command_family: "collect_tcpdump"
+    priority: medium
+    discriminates_against: ["intermittent_traffic_failure"]
+  - evidence_name: "fw monitor during tunnel drop event"
+    command_family: "collect_fw_monitor"
+    priority: medium
+    discriminates_against: ["intermittent_traffic_failure"]
+  - evidence_name: "zdebug drop during failure window"
+    command_family: "collect_zdebug_drop"
+    priority: medium
+    discriminates_against: ["intermittent_traffic_failure"]
+  - evidence_name: "IKE debug during rekey/renegotiation"
+    command_family: "collect_ike_debug"
+    priority: medium
+    discriminates_against: ["intermittent_traffic_failure"]
+
+recommended_command_families:
+  - "inspect_system_resources"
+  - "inspect_tunnel_list"
+  - "collect_tcpdump"
+  - "collect_fw_monitor"
+  - "collect_zdebug_drop"
+  - "collect_ike_debug"
+
+expected_outputs:
+  - condition: "inspect_system_resources during failure"
+    expected: "CPU usage spike or memory pressure correlating with tunnel drop events"
+  - condition: "vpn tu tlist before/during/after failure"
+    expected: "Tunnel present before failure, absent during failure, then reestablished — confirming intermittent drop"
+
+interpretation_rules:
+  - "CRITICAL STRATEGY: All evidence must be collected DURING the failure window — data collected after recovery is often insufficient"
+  - "Set up automated collection: schedule 'vpn tu tlist' collection every minute using a watch script to capture the drop event"
+  - "Common causes: IKE SA lifetime mismatch (one side renegotiates, other side drops), CPU overload causing IKE timeout, DPD (Dead Peer Detection) misfiring"
+  - "Correlate tunnel drop timestamps with system logs (/var/log/messages) for corroborating events"
+  - "Check IKE SA and IPsec SA lifetimes — if they don't match between peers, one side may delete SAs unexpectedly"
+  - "DPD aggressive settings may cause tunnel drops on high-latency or lossy WAN links"
+  - "Cluster failover events can cause intermittent tunnel drops — check cluster state during failure window"
+  - "On high-load gateways, IKE daemon (vpnd) may be starved of CPU time — check vpnd process CPU usage"
+
+safety_notes:
+  - "Extended debug collection (ikeon, fw monitor) during an intermittent issue may impact gateway performance — use judiciously"
+  - "tcpdump and fw monitor output files can grow large — set appropriate size limits and time windows"
+  - "Coordinate collection window with change freeze to avoid masking the issue with scheduled maintenance"
+
+source_references:
+  - "sk108600 — Intermittent VPN tunnel troubleshooting"
+  - "sk113420 — IKE SA lifetime mismatch and tunnel drops"
+  - "sk33476 — DPD (Dead Peer Detection) configuration and troubleshooting"
+
+confidence_guidance: >
+  Rate HIGH if evidence collected during failure window confirms tunnel drop with specific root cause (e.g., IKE rekey failure logged at drop time).
+  Rate MEDIUM if tunnel count variation is observed and drop pattern is correlated with a system event.
+  Rate LOW if only reported symptoms without evidence collected during a failure window.

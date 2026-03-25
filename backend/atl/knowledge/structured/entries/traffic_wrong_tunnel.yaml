@@ -1,0 +1,82 @@
+id: traffic_wrong_tunnel
+title: "Traffic Encrypted into Wrong VPN Tunnel"
+issue_mode: traffic_failure
+issue_class: "traffic_failure.wrong_tunnel"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: null
+decision_tree_position: "§3.4"
+
+preconditions:
+  - "issue_mode == traffic_failure"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the intended peer IP address for this traffic?"
+    required: true
+  - field: src_ip
+    question: "What is the source IP of the failing traffic?"
+    required: true
+  - field: dst_ip
+    question: "What is the destination IP of the failing traffic?"
+    required: true
+  - field: multiple_tunnels
+    question: "Are there multiple active VPN tunnels configured on this gateway?"
+    required: true
+  - field: hub_spoke
+    question: "Is this a hub-and-spoke VPN topology?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ike.tunnels_present"
+    expected_value: "true"
+    strength: moderate
+    description: "Multiple VPN tunnels are present — prerequisite for wrong-tunnel routing"
+  - signal_name: "traffic.reaches_vpn_path"
+    expected_value: "true"
+    strength: moderate
+    description: "Traffic does reach the VPN path (value=true) but exits via incorrect peer tunnel"
+
+contradicting_signals: []
+
+missing_evidence_targets:
+  - evidence_name: "Tunnel list showing all active SAs"
+    command_family: "inspect_tunnel_list"
+    priority: high
+    discriminates_against: ["traffic_not_matching_vpn", "traffic_enc_domain_overlap"]
+  - evidence_name: "fw monitor showing which SA is used for the traffic"
+    command_family: "collect_fw_monitor"
+    priority: high
+    discriminates_against: ["traffic_rulebase_block", "traffic_drop_in_kernel"]
+
+recommended_command_families:
+  - "inspect_tunnel_list"
+  - "collect_fw_monitor"
+
+expected_outputs:
+  - condition: "fw monitor output with SA information"
+    expected: "Traffic is encrypted and sent via a tunnel to a different peer than intended"
+  - condition: "vpn tu tlist output"
+    expected: "Multiple tunnels are active; the SA for the intended peer exists but traffic uses a different SA"
+
+interpretation_rules:
+  - "Wrong tunnel selection occurs when the encryption domain of another peer also covers the destination IP"
+  - "Check Point selects the VPN tunnel based on the most specific matching encryption domain"
+  - "In hub-and-spoke topologies, spokes may send traffic through the hub which routes to wrong spoke"
+  - "Use 'vpn tu tlist' to see all active tunnels and their associated encryption domains"
+  - "Check peer encryption domains for overlap using 'vpn overlap_encdom'"
+  - "VPN routing decisions can be influenced by routing table if VPN routing mode is set to use IP routing"
+
+safety_notes:
+  - "fw monitor is read-only and safe — it captures but does not modify traffic"
+  - "Multiple tunnel inspection may expose details of all VPN peers — handle with access controls"
+
+source_references:
+  - "sk108600 — VPN routing and tunnel selection troubleshooting"
+  - "sk30997 — VPN encryption domain and peer selection"
+  - "sk19100 — Hub-and-spoke VPN topology configuration"
+
+confidence_guidance: >
+  Rate HIGH if fw monitor explicitly shows traffic encrypted with SA of wrong peer.
+  Rate MEDIUM if multiple tunnels are confirmed and encryption domain overlap is identified.
+  Rate LOW if only reported symptom is traffic reaching wrong destination without fw monitor evidence.

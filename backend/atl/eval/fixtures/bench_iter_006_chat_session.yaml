@@ -1,0 +1,75 @@
+case_id: "iter_006_chat_session"
+title: "Chat Session Flow — Start from NL Description, Accumulate Evidence"
+product_version: "R81.10"
+deployment_mode: "standalone"
+issue_mode: "tunnel_down"
+ike_version: "ikev1"
+true_issue_class: "ikev1_phase1_proposal_mismatch"
+difficulty: "medium"
+created_iteration: 6
+notes: >
+  This fixture covers the Iteration 6 scenario: an engineer starts ATL
+  in chat mode (no prior transcript), describes the issue in plain text,
+  then pastes command output incrementally. Tests the full conversational
+  flow that the "Start Chat" button enables.
+
+  Message 1: Natural language description
+  Message 2: vpn tu tlist output (tunnel list empty)
+  Message 3: fw tab -t IKE_SA_table output (0 SAs)
+  Message 4: vpn debug trunc snippet (NO_PROPOSAL_CHOSEN)
+
+  Each message goes to POST /sessions/{id}/message.
+  After message 4, the top hypothesis should be proposal_mismatch with HIGH confidence.
+
+transcript: |
+  [User sends message 1 — natural language]
+  VPN tunnel to 10.0.0.1 is down. Phase 1 negotiation fails immediately.
+
+  [User sends message 2 — vpn tu tlist output]
+  [fw1]# vpn tu tlist
+  Tunnel list is empty (0 tunnels established)
+
+  [User sends message 3 — IKE SA table]
+  [fw1]# fw tab -t IKE_SA_table -s
+  HOST          NAME           ID    #VALS  #PEAK  #SLINKS
+  localhost     IKE_SA_table   8171  0      0      0
+
+  [User sends message 4 — debug snippet]
+  2024-01-20 09:15:33 [IKE] Main Mode with 10.0.0.1: sending proposal AES-256/SHA-256/DH-14/PSK
+  2024-01-20 09:15:33 [IKE] NO_PROPOSAL_CHOSEN received from 10.0.0.1
+  2024-01-20 09:15:33 [IKE] Phase 1 negotiation FAILED for 10.0.0.1
+
+ground_truth:
+  issue_class: "ikev1_phase1_proposal_mismatch"
+  peer_ip: "10.0.0.1"
+  key_signals:
+    - signal: "debug.no_proposal_chosen"
+      expected_value: "true"
+    - signal: "ike.phase1_sa_present"
+      expected_value: "false"
+
+decision_points:
+  - after_turn: 1
+    expected_top3:
+      - "ikev1_phase1_proposal_mismatch"
+      - "ikev1_phase1_key_exchange_failure"
+      - "ikev1_phase1_psk_mismatch"
+    notes: >
+      After the NL description, context is thin. Proposal mismatch, key exchange
+      failure, and PSK mismatch are all plausible. Tunnel down + IKEv1 is the
+      only discriminator.
+
+  - after_turn: 4
+    expected_top3:
+      - "ikev1_phase1_proposal_mismatch"
+      - "ikev1_phase1_key_exchange_failure"
+      - "ikev1_phase1_psk_mismatch"
+    notes: >
+      After message 4 with NO_PROPOSAL_CHOSEN, proposal_mismatch must be #1.
+      Signals from all 4 messages must be accumulated and available.
+
+chat_flow_invariants:
+  - "Session must be created without a prior transcript (source_type=chat)"
+  - "After 4 messages, session state must have ≥3 signals in DB"
+  - "contradictions field must be [] (no contradictions in this case)"
+  - "After message 4, recommended_next_step.command_family must be a safe_read_only family"

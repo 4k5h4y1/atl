@@ -1,0 +1,28 @@
+[Expert@GW01:0]# cpstat os -f multi_cpu
+CPU    User(%)  System(%)  Idle(%)  Usage(%)
+  0       12        8        80       20
+  1       15        6        79       21
+
+[Expert@GW01:0]# fw tab -t IKE_SA_table -s
+HOST            NAME                         ID     #VALS  #PEAK  #SLINKS
+localhost       IKE_SA_table                 8171     0       2      0
+
+[Expert@GW01:0]# vpn tu tlist
+**********     Tunnels Information Start     **********
+
+No tunnels found for peer 10.1.1.1
+
+**********     Tunnels Information End     **********
+
+[Expert@GW01:0]# grep -i "NO_PROPOSAL" $FWDIR/log/iked.elg | tail -5
+2024-03-15 10:23:45 IKE: peer 10.1.1.1: Phase 1 - Received notification: NO_PROPOSAL_CHOSEN
+2024-03-15 10:24:15 IKE: peer 10.1.1.1: Phase 1 - Received notification: NO_PROPOSAL_CHOSEN
+2024-03-15 10:25:45 IKE: peer 10.1.1.1: Phase 1 - Received notification: NO_PROPOSAL_CHOSEN
+
+[Expert@GW01:0]# vpn debug trunc
+...
+IKE: New Phase 1 - Initiator. Peer: 10.1.1.1
+IKE: My proposal: AES-256/SHA256/DH14/PSK/28800
+IKE: Peer responded: NO_PROPOSAL_CHOSEN
+IKE: Phase 1 negotiation with 10.1.1.1 failed
+...

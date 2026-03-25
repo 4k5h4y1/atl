@@ -1,0 +1,85 @@
+id: ikev1_phase2_proposal_mismatch
+title: "IKEv1 Phase 2 Proposal Mismatch"
+issue_mode: tunnel_down
+issue_class: "tunnel_down.ikev1.phase2.proposal_mismatch"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: "ikev1"
+decision_tree_position: "§3.3.2"
+
+preconditions:
+  - "issue_mode == tunnel_down"
+  - "ike_version == ikev1 OR ike_version == unknown"
+  - "ike.phase1_sa_present == true"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address experiencing the issue?"
+    required: true
+  - field: phase1_confirmed_up
+    question: "Is Phase 1 (IKE SA) confirmed as established?"
+    required: true
+  - field: change_observed
+    question: "Were any IPsec Phase 2 crypto settings recently changed?"
+    required: false
+
+supporting_signals:
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "false"
+    strength: strong
+    description: "No Phase 2 (IPsec) SA exists for this peer while Phase 1 is up — consistent with Phase 2 failure"
+  - signal_name: "ike.proposal_mismatch_detected"
+    expected_value: "true"
+    strength: moderate
+    description: "Proposal mismatch detected in Phase 2 Quick Mode negotiation context"
+
+contradicting_signals:
+  - signal_name: "ipsec.phase2_sa_present"
+    expected_value: "true"
+    strength: strong
+    description: "If Phase 2 SA exists (value=true), Phase 2 negotiation succeeded — not this issue"
+
+missing_evidence_targets:
+  - evidence_name: "IKE debug showing Phase 2 Quick Mode exchange"
+    command_family: "collect_ike_debug"
+    priority: high
+    discriminates_against: ["ikev1_phase2_pfs_mismatch", "ikev1_phase2_enc_domain_mismatch"]
+  - evidence_name: "Phase 2 SA table"
+    command_family: "inspect_phase2_state"
+    priority: high
+    discriminates_against: ["ikev1_phase2_pfs_mismatch"]
+  - evidence_name: "IKE debug log for NO_PROPOSAL_CHOSEN in QM"
+    command_family: "inspect_debug_log"
+    priority: high
+    discriminates_against: ["ikev1_phase2_enc_domain_mismatch"]
+
+recommended_command_families:
+  - "inspect_phase2_state"
+  - "collect_ike_debug"
+  - "inspect_debug_log"
+
+expected_outputs:
+  - condition: "vpn debug ikeon output during Phase 2 negotiation"
+    expected: "Phase 1 SA established (IKE_SA), then Quick Mode (QM) fails with NO_PROPOSAL_CHOSEN"
+  - condition: "fw tab -t INBOUND_SA -s / OUTBOUND_SA -s"
+    expected: "No IPsec SA entries for affected peer while IKE SA table shows active entry"
+
+interpretation_rules:
+  - "Phase 2 (Quick Mode) negotiates IPsec SA parameters: encryption, hash/HMAC, PFS, and lifetime"
+  - "NO_PROPOSAL_CHOSEN in Quick Mode indicates an IPsec transform mismatch between peers"
+  - "Verify both peers have matching: ESP/AH protocol, encryption algorithm, hash/HMAC, and SA lifetime"
+  - "Check Point defaults have changed across versions — verify both peers use the same transform set"
+  - "Phase 2 mismatch is independent of Phase 1 settings — both can be wrong simultaneously"
+
+safety_notes:
+  - "vpn debug ikeon can be verbose — limit collection window to 60-90 seconds"
+  - "Phase 2 SA inspection commands are read-only and safe"
+
+source_references:
+  - "sk108600 — IKE Phase 2 troubleshooting"
+  - "sk98348 — IPsec SA transform set configuration"
+
+confidence_guidance: >
+  Rate HIGH if NO_PROPOSAL_CHOSEN is seen during Quick Mode AND Phase 1 SA is confirmed present.
+  Rate MEDIUM if Phase 2 SA is absent while Phase 1 SA is present but no debug collected.
+  Rate LOW if only indirect evidence (Phase 1 up, traffic not passing, no debug available).

@@ -1,0 +1,79 @@
+id: traffic_enc_domain_overlap
+title: "Traffic Failure Due to Encryption Domain Overlap"
+issue_mode: traffic_failure
+issue_class: "traffic_failure.enc_domain_overlap"
+applies_to_versions: ["R80.10", "R80.20", "R80.40", "R81", "R81.10", "R81.20", "R82"]
+applies_to_deployment_modes: ["standalone", "distributed"]
+applies_to_ike_version: null
+decision_tree_position: "§3.4"
+
+preconditions:
+  - "issue_mode == traffic_failure"
+
+triage_questions:
+  - field: peer_ip
+    question: "What is the peer IP address of the VPN tunnel?"
+    required: true
+  - field: src_ip
+    question: "What is the source IP of the failing traffic?"
+    required: true
+  - field: dst_ip
+    question: "What is the destination IP of the failing traffic?"
+    required: true
+  - field: multiple_tunnels
+    question: "Are there multiple VPN tunnels configured, potentially with overlapping encryption domains?"
+    required: false
+
+supporting_signals:
+  - signal_name: "enc_domain.mismatch_possible"
+    expected_value: "true"
+    strength: moderate
+    description: "Encryption domain configuration suggests potential overlap between multiple VPN peers"
+  - signal_name: "traffic.drop_detected"
+    expected_value: "true"
+    strength: moderate
+    description: "Traffic drops detected — may be caused by routing to wrong tunnel due to overlap"
+
+contradicting_signals: []
+
+missing_evidence_targets:
+  - evidence_name: "Encryption domain configuration for all peers"
+    command_family: "inspect_encryption_domain"
+    priority: high
+    discriminates_against: ["traffic_not_matching_vpn", "traffic_rulebase_block"]
+  - evidence_name: "fw monitor showing traffic routing decision"
+    command_family: "collect_fw_monitor"
+    priority: high
+    discriminates_against: ["traffic_drop_in_kernel"]
+
+recommended_command_families:
+  - "inspect_encryption_domain"
+  - "collect_fw_monitor"
+
+expected_outputs:
+  - condition: "Encryption domain inspection for all configured peers"
+    expected: "Two or more peers have overlapping or identical encryption domains covering the same IP range"
+  - condition: "fw monitor output"
+    expected: "Traffic encrypted into wrong tunnel (matching first matching peer's SA) or dropped due to ambiguous routing"
+
+interpretation_rules:
+  - "Overlapping encryption domains cause traffic to be encrypted into the first matching peer's tunnel, which may be wrong"
+  - "On Check Point, the VPN routing table selects the peer based on the most specific encryption domain match"
+  - "If two peers have the same encryption domain, traffic may intermittently use different tunnels"
+  - "Hub-and-spoke topologies are particularly susceptible to encryption domain overlap if the hub's domain is too broad"
+  - "Use 'vpn overlap_encdom' command to check for overlapping encryption domains between configured peers"
+  - "Resolution: narrow the encryption domains so each peer covers a unique, non-overlapping set of subnets"
+
+safety_notes:
+  - "Encryption domain changes affect all traffic using the VPN community — schedule during maintenance window"
+  - "Test changes in a lab environment before applying in production if possible"
+
+source_references:
+  - "sk19100 — Encryption domain overlap detection"
+  - "sk108600 — VPN routing and encryption domain troubleshooting"
+  - "sk30997 — VPN traffic selection with multiple peers"
+
+confidence_guidance: >
+  Rate HIGH if vpn overlap_encdom output shows overlapping domains and the affected traffic falls within overlap.
+  Rate MEDIUM if multiple peers have similar-looking encryption domains and traffic routing appears incorrect.
+  Rate LOW if only reported symptoms without encryption domain inspection.

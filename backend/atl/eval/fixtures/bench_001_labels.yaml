@@ -1,0 +1,25 @@
+case_id: "bench_001"
+title: "IKEv1 Phase 1 Proposal Mismatch — R81.10 Distributed"
+product_version: "R81.10"
+deployment_mode: "distributed"
+issue_mode: "tunnel_down"
+ike_version: "ikev1"
+true_issue_class: "ikev1_phase1_proposal_mismatch"
+transcript_file: "bench_001_transcript.txt"
+
+decision_points:
+  - after_turn: 2
+    expected_top3_hypotheses:
+      - "ikev1_phase1_proposal_mismatch"
+      - "ikev1_phase1_psk_mismatch"
+      - "ikev1_phase1_key_exchange_failure"
+    expected_next_step_family: "inspect_phase1_state"
+    gold_next_step_family: "inspect_phase1_state"
+    notes: "After cpstat and empty IKE_SA_table — Phase 1 is clearly down, need to narrow cause"
+
+  - after_turn: 5
+    expected_top3_hypotheses:
+      - "ikev1_phase1_proposal_mismatch"
+    expected_next_step_family: "collect_ike_debug"
+    gold_next_step_family: "collect_ike_debug"
+    notes: "After NO_PROPOSAL_CHOSEN in logs and vpn debug trunc — high confidence proposal mismatch"
